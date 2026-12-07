@@ -38,6 +38,12 @@ build_environment=(
 if [[ -n "${NUVIO_KOTLIN_NATIVE_JVMARGS:-}" ]]; then
     build_environment+=("ORG_GRADLE_PROJECT_kotlin.native.jvmArgs=${NUVIO_KOTLIN_NATIVE_JVMARGS}")
 fi
+# Nuvio LF: NUVIO_PRE_IOS27_SDK=1 builds with an Xcode older than 27.1 by compiling out the iPadOS 27.1-only
+# hinge / vertical-bar code in ContentView.swift. A sentinel keeps the array non-empty for bash 3.2 + set -u.
+extra_build_settings=(NUVIO_LF_BUILD=1)
+if [[ "${NUVIO_PRE_IOS27_SDK:-}" == "1" ]]; then
+    extra_build_settings+=('SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) NUVIO_PRE_IOS27_SDK')
+fi
 "${build_environment[@]}" \
     xcodebuild \
     -project iosApp/iosApp.xcodeproj \
@@ -49,6 +55,7 @@ fi
     CODE_SIGNING_ALLOWED=NO \
     CODE_SIGNING_REQUIRED=NO \
     CODE_SIGN_IDENTITY= \
+    "${extra_build_settings[@]}" \
     build
 
 products_directory="${derived_data}/Build/Products/${configuration}-iphoneos"
