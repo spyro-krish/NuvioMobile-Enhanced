@@ -63,6 +63,8 @@ data class LinkCandidate(
     /** Never probe automatically (e.g. debrid "resolve" URLs that add torrents to the user's account). */
     val probeAllowed: Boolean = true,
     val sourceName: String = "",
+    /** Torrent trackers the addon listed (e.g. "udp://tracker.opentrackr.org:1337/announce"). */
+    val trackers: List<String> = emptyList(),
 )
 
 /** What the release name, description, filename and URL say about a link. */
@@ -108,6 +110,19 @@ data class LinkHealth(
     val totalSizeBytes: Long? = null,
     val reason: String? = null,
     val checkedAtMs: Long = 0L,
+    /**
+     * True after the full speed test (large sample). False after a quick check, which only proves the link is
+     * alive and a real video.
+     */
+    val speedTested: Boolean = false,
+    /**
+     * Speed this file needs to play without buffering: its average bitrate (size ÷ runtime) plus headroom, and never
+     * below the minimum for its resolution. Null when unknown.
+     */
+    val neededMbps: Double? = null,
+    /** Torrents: live seeders / leechers reported by the trackers right now (null = not asked or no answer). */
+    val seeders: Int? = null,
+    val leechers: Int? = null,
 ) {
     val isFailed: Boolean
         get() = status == LinkStatus.DEAD || status == LinkStatus.NOT_VIDEO || status == LinkStatus.TIMEOUT

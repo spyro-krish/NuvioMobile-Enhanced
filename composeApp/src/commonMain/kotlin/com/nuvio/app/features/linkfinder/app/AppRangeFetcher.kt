@@ -37,7 +37,7 @@ internal object AppRangeFetcher : RangeFetcher {
                 headers = headers,
                 kind = AutoSyncHttpClientKind.CONTAINER_INDEX,
                 timeoutMs = request.timeoutMs,
-            ) { response -> readSample(response, request.maxBytes, start) }
+            ) { response -> readSample(response, request.maxBytes, request.sampleWindowMs, start) }
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (error: Throwable) {
@@ -48,6 +48,7 @@ internal object AppRangeFetcher : RangeFetcher {
     private suspend fun readSample(
         response: AutoSyncHttpResponse,
         maxBytes: Long,
+        sampleWindowMs: Long,
         start: TimeSource.Monotonic.ValueTimeMark,
     ): ProbeResponse {
         val head = ByteArray(ContentSniffer.HEAD_BYTES)
@@ -73,6 +74,10 @@ internal object AppRangeFetcher : RangeFetcher {
                     }
                     bytesRead += read
                     lastByteAt = start.elapsedNow()
+                    // Time-boxed speed test: a slow link stops after the window with a real measurement
+                    // instead of running into the timeout.
+                    val firstAt = firstByteAt
+                    if (sampleWindowMs > 0 && firstAt != null && (lastByteAt - firstAt).inWholeMilliseconds >= sampleWindowMs) break
                 }
             } catch (cancel: CancellationException) {
                 throw cancel

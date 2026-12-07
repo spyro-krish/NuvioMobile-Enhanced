@@ -20,7 +20,7 @@ object PreferenceRanker {
         health: LinkHealth,
         prefs: LinkFinderPreferences,
     ): RankedLink {
-        val torrentHealth = torrentHealth(candidate, info, prefs)
+        val torrentHealth = torrentHealth(candidate, info, prefs, health)
         val reject = when {
             info.archive || health.contentKind.isArchive -> RejectReason.ARCHIVE
             info.lowQuality -> RejectReason.LOW_QUALITY_SOURCE
@@ -36,9 +36,17 @@ object PreferenceRanker {
         return RankedLink(candidate, info, health, torrentHealth, reject)
     }
 
-    fun torrentHealth(candidate: LinkCandidate, info: ReleaseInfo, prefs: LinkFinderPreferences): TorrentHealth {
+    /** Live seeders from the trackers when we have them, else the number the addon printed. */
+    fun seeders(link: RankedLink): Int? = link.health.seeders ?: link.info.seeders
+
+    fun torrentHealth(
+        candidate: LinkCandidate,
+        info: ReleaseInfo,
+        prefs: LinkFinderPreferences,
+        health: LinkHealth = LinkHealth.Unchecked,
+    ): TorrentHealth {
         if (candidate.kind != LfLinkKind.TORRENT) return TorrentHealth.NOT_TORRENT
-        val seeders = info.seeders ?: return TorrentHealth.UNKNOWN
+        val seeders = health.seeders ?: info.seeders ?: return TorrentHealth.UNKNOWN
         val minimum = if (info.resolution == LfResolution.UHD2160) prefs.minSeeds4k else prefs.minSeeds1080
         return if (seeders >= minimum) TorrentHealth.HEALTHY else TorrentHealth.WEAK
     }
@@ -59,7 +67,7 @@ object PreferenceRanker {
             .thenByDescending { it.candidate.isDebridInstant }
             .thenByDescending { it.health.mbps ?: -1.0 }
             .thenBy { if (it.candidate.kind == LfLinkKind.HTTP) 0 else 1 }
-            .thenByDescending { it.info.seeders ?: -1 }
+            .thenByDescending { seeders(it) ?: -1 }
 
     /** Preferred languages dominate (×100), then premium audio formats (×10), then a generic multi-audio flag. */
     internal fun audioScore(info: ReleaseInfo, prefs: LinkFinderPreferences): Int {

@@ -574,6 +574,8 @@ kotlin {
             }
         }
         commonMain.dependencies {
+            // Nuvio LF: UDP for the Smart Link Finder's live torrent tracker check.
+            implementation("io.ktor:ktor-network:${libs.versions.ktor.get()}")
             implementation("io.coil-kt.coil3:coil-compose:${libs.versions.coil.get()}") {
                 exclude(group = "org.jetbrains.skiko", module = "skiko")
             }

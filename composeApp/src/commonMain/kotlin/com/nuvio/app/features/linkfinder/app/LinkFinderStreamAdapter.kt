@@ -38,6 +38,8 @@ internal fun StreamItem.toLinkCandidate(): LinkCandidate? {
         isDebridInstant = debridResolved || debridCacheStatus?.state == StreamDebridCacheState.CACHED,
         probeAllowed = isHttp && !looksLikeDebridResolveEndpoint(key),
         sourceName = addonName,
+        // Stremio "sources": "tracker:udp://…" entries name the torrent's trackers ("dht:…" entries are skipped).
+        trackers = if (isHttp) emptyList() else sources.filter { it.startsWith("tracker:") }.map { it.removePrefix("tracker:") },
     )
 }
 

@@ -29,11 +29,19 @@ private fun rememberSeedsText(stream: StreamItem, key: String): String? = rememb
     else stream.toLinkCandidate()?.let { LinkBadges.seeds(ReleaseParser.parse(it)) }
 }
 
-/** Current health text for [stream] ("✓ 48.3 Mbps", "⚠ 6.1 Mbps", "✗ Dead", "… Checking"), if any. */
+/**
+ * Chip texts for [stream]: health ("✓ 48.3 Mbps · needs 31", "⚠ 6.1 Mbps", "✗ Dead", "🧲 54 live seeds"…) and, for
+ * torrents the trackers had no numbers for, the seed count the addon listed.
+ */
 @Composable
-private fun rememberHealthText(key: String): String? {
+private fun rememberChipTexts(stream: StreamItem, key: String): List<String> {
     val healthByKey by LinkFinderRuntime.health.collectAsState()
-    return healthByKey[key]?.let(LinkBadges::health)
+    val health = healthByKey[key]
+    val listedSeeds = rememberSeedsText(stream, key)
+    return listOfNotNull(
+        health?.let(LinkBadges::health),
+        listedSeeds.takeIf { health?.seeders == null },
+    )
 }
 
 /**
@@ -44,9 +52,7 @@ private fun rememberHealthText(key: String): String? {
 internal fun rememberHasLinkHealthBadges(stream: StreamItem): Boolean {
     if (!LinkFinderRuntime.isEnabled) return false
     val key = stream.linkFinderKey ?: return false
-    val health = rememberHealthText(key)
-    val seeds = rememberSeedsText(stream, key)
-    return health != null || seeds != null
+    return rememberChipTexts(stream, key).isNotEmpty()
 }
 
 /**
@@ -57,8 +63,7 @@ internal fun rememberHasLinkHealthBadges(stream: StreamItem): Boolean {
 internal fun LinkHealthBadges(stream: StreamItem) {
     if (!LinkFinderRuntime.isEnabled) return
     val key = stream.linkFinderKey ?: return
-    rememberHealthText(key)?.let { LinkFinderChip(it) }
-    rememberSeedsText(stream, key)?.let { LinkFinderChip(it) }
+    rememberChipTexts(stream, key).forEach { LinkFinderChip(it) }
 }
 
 @Composable

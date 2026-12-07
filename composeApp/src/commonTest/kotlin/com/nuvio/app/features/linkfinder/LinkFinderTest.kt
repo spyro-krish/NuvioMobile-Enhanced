@@ -35,7 +35,7 @@ class LinkFinderTest {
     @Test
     fun verifiesOnlyTheBestK() = runTest {
         val fetcher = FakeFetcher { fastResponse(it) }
-        val lf = finder(fetcher, LinkFinderPreferences(verifyTopK = 2))
+        val lf = finder(fetcher, LinkFinderPreferences(verifyTopK = 2, checkAllDirectLinks = false))
         lf.submit(listOf(fourK(1), fourK(2, "IMAX"), fourK(3), fourK(4, "HDR10"), fourK(5)))
         advanceUntilIdle()
         assertEquals(
@@ -59,7 +59,7 @@ class LinkFinderTest {
         val fetcher = FakeFetcher { req ->
             if (req.url.endsWith("/1.mkv")) ProbeResponse(statusCode = 404) else fastResponse(req)
         }
-        val lf = finder(fetcher, LinkFinderPreferences(verifyTopK = 1))
+        val lf = finder(fetcher, LinkFinderPreferences(verifyTopK = 1, checkAllDirectLinks = false))
         lf.submit(listOf(fourK(1, "IMAX"), fourK(2)))
         advanceUntilIdle()
         assertEquals(listOf("https://cdn.example.com/1.mkv", "https://cdn.example.com/2.mkv"), fetcher.requests.map { it.url })

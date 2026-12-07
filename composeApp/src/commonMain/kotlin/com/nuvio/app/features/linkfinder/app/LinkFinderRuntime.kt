@@ -1,11 +1,15 @@
 package com.nuvio.app.features.linkfinder.app
 
+import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.linkfinder.BestLinksCache
 import com.nuvio.app.features.linkfinder.HttpLinkVerifier
+import com.nuvio.app.features.linkfinder.KtorUdpTransport
 import com.nuvio.app.features.linkfinder.LinkFinder
 import com.nuvio.app.features.linkfinder.LinkHealth
 import com.nuvio.app.features.linkfinder.LinkStatus
+import com.nuvio.app.features.linkfinder.PlaybackMath
 import com.nuvio.app.features.linkfinder.RankedLink
+import com.nuvio.app.features.linkfinder.TrackerScraper
 import com.nuvio.app.features.linkfinder.monotonicClock
 import com.nuvio.app.features.streams.AddonStreamGroup
 import com.nuvio.app.features.streams.StreamItem
@@ -37,15 +41,20 @@ internal object LinkFinderRuntime {
             scope = scope,
             preferences = { LinkFinderSettingsRepository.current() },
             clock = clock,
+            // Live torrent seeders straight from the public UDP trackers (same check as the old aggregator).
+            swarmScraper = TrackerScraper(KtorUdpTransport),
         )
     }
 
-    /** Best 10 links (+ dead ones) per title, remembered on this device for 6 hours. */
+    /** Best 20 direct links + 20 torrents (+ dead ones) per title, remembered on this device for 6 hours. */
     private val bestLinksCache: BestLinksCache by lazy {
         BestLinksCache(
             loadPayload = { LinkFinderSettingsStorage.loadCachePayload() },
             savePayload = { LinkFinderSettingsStorage.saveCachePayload(it) },
             nowEpochMs = ::wallClockMs,
+            maxTitles = 25,
+            maxBestLinks = 20,
+            maxFailedLinks = 60,
         )
     }
 
@@ -64,7 +73,7 @@ internal object LinkFinderRuntime {
     fun onStreamsLoadStarted(titleKey: String) {
         if (!isEnabled) return
         startSaverOnce()
-        finder.startSession()
+        finder.startSession(runtimeSecondsFor(titleKey))
         currentTitle.value = titleKey
         // Synchronous: the restored results must be in place before the first addon group arrives.
         val restored = runCatching { bestLinksCache.get(titleKey) }.getOrDefault(emptyMap())
@@ -105,6 +114,22 @@ internal object LinkFinderRuntime {
                 }
             }
         }
+    }
+
+    /**
+     * The title's runtime for the "plays without buffering" maths: from the details page that is open ("142 min",
+     * "2h 22min"…), else a typical movie / episode length.
+     */
+    private fun runtimeSecondsFor(titleKey: String): Int {
+        val type = titleKey.substringBefore(':')
+        val videoId = titleKey.substringAfter(':')
+        val meta = runCatching { MetaDetailsRepository.uiState.value.meta }.getOrNull()
+        val matches = meta != null && (
+            videoId == meta.id || videoId.startsWith(meta.id + ":") ||
+                (meta.imdbId != null && videoId.startsWith(meta.imdbId))
+            )
+        val fromMeta = if (matches) PlaybackMath.parseRuntimeSeconds(meta?.runtime) else null
+        return fromMeta ?: PlaybackMath.typicalRuntimeSeconds(type)
     }
 
     @OptIn(ExperimentalTime::class)

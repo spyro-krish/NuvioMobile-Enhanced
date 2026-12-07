@@ -20,8 +20,8 @@ data class CachedTitle(val savedAtEpochMs: Long, val healthByKey: Map<String, Li
 /**
  * On-device cache of each title's best links.
  *
- * When a title's checks settle, the app [put]s the measured health of its best [maxBestLinks] kept HTTP links plus
- * up to [maxFailedLinks] links found dead / not a video. Reopening the title [get]s them back (via
+ * When a title's checks settle, the app [put]s the measured health of its best [maxBestLinks] kept HTTP links, its
+ * best [maxBestLinks] torrents with live tracker numbers, plus up to [maxFailedLinks] links found dead / not a video. Reopening the title [get]s them back (via
  * [LinkFinder.prime]) so the best links, their badges and order appear immediately without probing again.
  * Entries expire after [ttlMs]; at most [maxTitles] titles are kept, most recently saved first.
  *
@@ -32,9 +32,9 @@ class BestLinksCache(
     private val savePayload: (String) -> Unit,
     private val nowEpochMs: () -> Long,
     val ttlMs: Long = 6L * 60L * 60L * 1000L,
-    val maxTitles: Int = 60,
+    val maxTitles: Int = 40,
     val maxBestLinks: Int = 10,
-    val maxFailedLinks: Int = 15,
+    val maxFailedLinks: Int = 40,
 ) {
     private val state = MutableStateFlow<Map<String, CachedTitle>?>(null)
 
@@ -50,13 +50,16 @@ class BestLinksCache(
     /** Saves the verdicts in [evaluated] (all candidates of the title). Returns true when something new was written. */
     fun put(titleKey: String, evaluated: List<RankedLink>, prefs: LinkFinderPreferences): Boolean {
         val checked = evaluated.filter {
-            it.candidate.kind == LfLinkKind.HTTP &&
-                it.health.status != LinkStatus.UNCHECKED &&
-                it.health.status != LinkStatus.CHECKING
+            it.health.status != LinkStatus.UNCHECKED &&
+                it.health.status != LinkStatus.CHECKING &&
+                (it.candidate.kind == LfLinkKind.HTTP || it.health.seeders != null)
         }
         if (checked.isEmpty()) return false
-        val best = PreferenceRanker.rank(checked, prefs).take(maxBestLinks)
-        val failed = checked.filter { it.health.isFailed }.take(maxFailedLinks)
+        val http = checked.filter { it.candidate.kind == LfLinkKind.HTTP }
+        val torrents = checked.filter { it.candidate.kind == LfLinkKind.TORRENT }
+        val best = PreferenceRanker.rank(http, prefs).take(maxBestLinks) +
+            PreferenceRanker.rank(torrents, prefs).take(maxBestLinks)
+        val failed = http.filter { it.health.isFailed }.take(maxFailedLinks)
         val health = LinkedHashMap<String, LinkHealth>()
         (best + failed).forEach { health[it.candidate.key] = it.health.copy(checkedAtMs = 0L) }
 
@@ -105,6 +108,10 @@ object BestLinksCacheCodec {
                                 put("c", health.contentKind.name)
                                 health.totalSizeBytes?.let { put("z", it) }
                                 health.reason?.let { put("r", it) }
+                                if (health.speedTested) put("st", 1)
+                                health.neededMbps?.let { put("n", it) }
+                                health.seeders?.let { put("sd", it) }
+                                health.leechers?.let { put("lc", it) }
                             })
                         }
                     })
@@ -136,6 +143,10 @@ object BestLinksCacheCodec {
                             ?.let { name -> ContentKind.entries.firstOrNull { it.name == name } } ?: ContentKind.UNKNOWN,
                         totalSizeBytes = link["z"]?.jsonPrimitive?.longOrNull,
                         reason = (link["r"] as? JsonPrimitive)?.contentOrNull,
+                        speedTested = link["st"]?.jsonPrimitive?.longOrNull == 1L,
+                        neededMbps = link["n"]?.jsonPrimitive?.doubleOrNull,
+                        seeders = link["sd"]?.jsonPrimitive?.longOrNull?.toInt(),
+                        leechers = link["lc"]?.jsonPrimitive?.longOrNull?.toInt(),
                     )
                 }
                 if (links.isNotEmpty()) out[titleKey] = CachedTitle(savedAt, links)

@@ -1,5 +1,6 @@
 package com.nuvio.app.features.linkfinder.app
 
+import com.nuvio.app.features.linkfinder.BestLinksTab
 import com.nuvio.app.features.linkfinder.LfResolution
 import com.nuvio.app.features.linkfinder.LinkFinderMode
 import com.nuvio.app.features.linkfinder.LinkFinderPreferences
@@ -52,7 +53,12 @@ internal object LinkFinderSettingsRepository {
     private fun load(): LinkFinderPreferences =
         LinkFinderSettingsStorage.loadPayload()?.let(::decode) ?: LinkFinderPreferences()
 
+    /** Bump when defaults change so old saved values of [MIGRATED_KEYS] give way to the new defaults. */
+    private const val VERSION = 2
+    private val MIGRATED_KEYS = setOf("verifyTopK", "maxParallelProbes")
+
     internal fun encode(p: LinkFinderPreferences): String = buildJsonObject {
+        put("v", VERSION)
         put("mode", p.mode.name)
         put("minResolution", p.minResolution.name)
         put("dropUnknownResolution", p.dropUnknownResolution)
@@ -65,13 +71,17 @@ internal object LinkFinderSettingsRepository {
         put("verifyTopK", p.verifyTopK)
         put("maxParallelProbes", p.maxParallelProbes)
         put("verifyOnWifiOnly", p.verifyOnWifiOnly)
+        put("checkAllDirectLinks", p.checkAllDirectLinks)
+        put("checkTorrentSwarms", p.checkTorrentSwarms)
+        put("defaultBestLinksTab", p.defaultBestLinksTab.name)
     }.toString()
 
     internal fun decode(payload: String): LinkFinderPreferences? = runCatching {
         val o: JsonObject = Json.parseToJsonElement(payload).jsonObject
         val d = LinkFinderPreferences()
+        val version = o["v"]?.jsonPrimitive?.intOrNull ?: 1
         fun bool(key: String) = o[key]?.jsonPrimitive?.booleanOrNull
-        fun int(key: String) = o[key]?.jsonPrimitive?.intOrNull
+        fun int(key: String) = if (version < VERSION && key in MIGRATED_KEYS) null else o[key]?.jsonPrimitive?.intOrNull
         fun double(key: String) = o[key]?.jsonPrimitive?.doubleOrNull
         fun string(key: String) = o[key]?.jsonPrimitive?.content
         d.copy(
@@ -85,9 +95,13 @@ internal object LinkFinderSettingsRepository {
             includeTorrents = bool("includeTorrents") ?: d.includeTorrents,
             minSeeds4k = int("minSeeds4k") ?: d.minSeeds4k,
             minSeeds1080 = int("minSeeds1080") ?: d.minSeeds1080,
-            verifyTopK = (int("verifyTopK") ?: d.verifyTopK).coerceIn(1, 40),
+            verifyTopK = (int("verifyTopK") ?: d.verifyTopK).coerceIn(1, 50),
             maxParallelProbes = (int("maxParallelProbes") ?: d.maxParallelProbes).coerceIn(1, 8),
             verifyOnWifiOnly = bool("verifyOnWifiOnly") ?: d.verifyOnWifiOnly,
+            checkAllDirectLinks = bool("checkAllDirectLinks") ?: d.checkAllDirectLinks,
+            checkTorrentSwarms = bool("checkTorrentSwarms") ?: d.checkTorrentSwarms,
+            defaultBestLinksTab = string("defaultBestLinksTab")
+                ?.let { name -> BestLinksTab.entries.firstOrNull { it.name == name } } ?: d.defaultBestLinksTab,
         )
     }.getOrNull()
 }

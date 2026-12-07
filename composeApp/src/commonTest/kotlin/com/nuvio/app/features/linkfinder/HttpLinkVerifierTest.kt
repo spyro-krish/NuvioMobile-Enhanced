@@ -94,7 +94,7 @@ class HttpLinkVerifierTest {
 
     @Test
     fun slowFirstByteTimesOut() = runTest {
-        val health = verifier { delay(10_000); fastResponse(it) }.verify(http(), uhd, prefs.copy(perLinkTimeoutMs = 6_000))
+        val health = verifier { delay(20_000); fastResponse(it) }.verify(http(), uhd, prefs.copy(perLinkTimeoutMs = 6_000))
         assertEquals(LinkStatus.TIMEOUT, health.status)
     }
 
@@ -112,6 +112,61 @@ class HttpLinkVerifierTest {
         }.verify(http(), uhd, prefs)
         assertEquals(LinkStatus.OK, health.status)
         assertNotNull(health.mbps)
+    }
+
+    @Test
+    fun bigRemuxNeedsMoreThanTheFixedMinimum() = runTest {
+        // 60 GiB over 2 h 20 min ≈ 61 Mbps average → needs ≈ 70 Mbps with headroom. 40 Mbps beats the fixed
+        // 25 Mbps 4K floor but would buffer, so it is SLOW.
+        val v = verifier { fastResponse(it, mbps = 40.0, total = 60 * GIB) }
+        val health = v.verify(http(), uhd, prefs, runtimeSec = 140 * 60)
+        assertEquals(LinkStatus.SLOW, health.status)
+        val needed = assertNotNull(health.neededMbps)
+        assertTrue(needed in 65.0..75.0, "needed=$needed")
+        assertTrue(health.reason!!.startsWith("Needs "))
+    }
+
+    @Test
+    fun smallEncodeOnlyNeedsTheFloor() = runTest {
+        val health = verifier { fastResponse(it, mbps = 40.0, total = 15 * GIB) }.verify(http(), uhd, prefs, runtimeSec = 140 * 60)
+        assertEquals(LinkStatus.OK, health.status)
+        assertEquals(prefs.minMbps4k, health.neededMbps)
+    }
+
+    @Test
+    fun speedTestIsTimeBoxed() = runTest {
+        val fetcher = FakeFetcher { fastResponse(it) }
+        HttpLinkVerifier(fetcher, clock = { 0L }).verify(http(), uhd, prefs)
+        assertEquals(prefs.speedTestWindowMs, fetcher.requests.single().sampleWindowMs)
+        HttpLinkVerifier(fetcher, clock = { 0L }).verify(http(), uhd, prefs, quick = true)
+        assertEquals(0L, fetcher.requests.last().sampleWindowMs)
+    }
+
+    @Test
+    fun quickCheckReadsSmallSampleAndClaimsNoSpeed() = runTest {
+        val fetcher = FakeFetcher { fastResponse(it, mbps = 2.0) }
+        val health = HttpLinkVerifier(fetcher, clock = { 0L }).verify(http(), uhd, prefs, quick = true)
+        assertEquals(prefs.quickCheckBytes, fetcher.requests.single().maxBytes)
+        assertEquals(LinkStatus.OK, health.status) // even a slow link is just "alive" after a quick check
+        assertNull(health.mbps)
+        assertEquals(false, health.speedTested)
+    }
+
+    @Test
+    fun quickCheckStillCatchesBrokenLinks() = runTest {
+        val v = verifier { ProbeResponse(200, "text/html", head = ascii("<html>expired</html>"), bytesRead = 20) }
+        assertEquals(LinkStatus.NOT_VIDEO, v.verify(http(), uhd, prefs, quick = true).status)
+    }
+
+    @Test
+    fun busyHostIsReportedAsBusy() = runTest {
+        val health = verifier { ProbeResponse(statusCode = 429) }.verify(http(), uhd, prefs)
+        assertTrue(HttpLinkVerifier.isBusy(health))
+    }
+
+    @Test
+    fun fullTestIsMarkedSpeedTested() = runTest {
+        assertTrue(verifier { fastResponse(it) }.verify(http(), uhd, prefs).speedTested)
     }
 
     @Test

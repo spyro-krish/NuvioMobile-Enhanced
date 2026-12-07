@@ -31,6 +31,7 @@ internal fun torrent(
     hash: String = "a".repeat(40),
     name: String = "Torrentio",
     description: String = "",
+    trackers: List<String> = emptyList(),
 ) = LinkCandidate(
     key = "btih:$hash:0",
     kind = LfLinkKind.TORRENT,
@@ -39,7 +40,63 @@ internal fun torrent(
     name = name,
     title = title,
     description = description,
+    trackers = trackers,
 )
+
+/** A fake UDP tracker world: host → (info hash → stats). Unknown hosts never answer. */
+internal class FakeTrackers(private val swarms: Map<String, Map<String, SwarmStats>>) : UdpTransport {
+    val opened = mutableListOf<String>()
+    var scrapeRequests = 0
+        private set
+
+    override suspend fun <T> open(host: String, port: Int, block: suspend (UdpLink) -> T): T {
+        opened += host
+        val known = swarms[host]
+        val inbox = ArrayDeque<ByteArray>()
+        return block(object : UdpLink {
+            override suspend fun send(data: ByteArray) {
+                if (known == null) return
+                val action = data.readInt(8)
+                val tx = data.readInt(12)
+                if (data.size == 16 && data.readInt(8) == 0) {
+                    // connect: action 0, tx, connection id 0x1122334455667788
+                    inbox += ints(0, data.readInt(12)) + byteArrayOf(0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88.toByte())
+                } else if (action == UdpTrackerProtocol.ACTION_SCRAPE) {
+                    scrapeRequests++
+                    val count = (data.size - 16) / 20
+                    var reply = ints(UdpTrackerProtocol.ACTION_SCRAPE, tx)
+                    for (i in 0 until count) {
+                        val hash = data.copyOfRange(16 + 20 * i, 36 + 20 * i).toHex()
+                        val s = known[hash] ?: SwarmStats(0, 0, 0)
+                        reply += ints(s.seeders, s.completed, s.leechers)
+                    }
+                    inbox += reply
+                }
+            }
+
+            override suspend fun receive(timeoutMs: Long): ByteArray? {
+                if (inbox.isEmpty()) {
+                    kotlinx.coroutines.delay(timeoutMs)
+                    return null
+                }
+                return inbox.removeFirst()
+            }
+        })
+    }
+
+    private fun ints(vararg values: Int): ByteArray = ByteArray(4 * values.size).also { out ->
+        values.forEachIndexed { i, v ->
+            out[4 * i] = (v ushr 24).toByte(); out[4 * i + 1] = (v ushr 16).toByte()
+            out[4 * i + 2] = (v ushr 8).toByte(); out[4 * i + 3] = v.toByte()
+        }
+    }
+
+    private fun ByteArray.readInt(at: Int): Int =
+        ((this[at].toInt() and 0xff) shl 24) or ((this[at + 1].toInt() and 0xff) shl 16) or
+            ((this[at + 2].toInt() and 0xff) shl 8) or (this[at + 3].toInt() and 0xff)
+
+    private fun ByteArray.toHex(): String = joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+}
 
 internal fun mkvHead(): ByteArray = ByteArray(ContentSniffer.HEAD_BYTES).also {
     it[0] = 0x1A

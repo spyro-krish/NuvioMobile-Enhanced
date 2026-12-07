@@ -9,6 +9,8 @@ data class ProbeRequest(
     val headers: Map<String, String>,
     val maxBytes: Long,
     val timeoutMs: Long,
+    /** Stop reading this long after the first body byte, even before [maxBytes] (0 = no limit). */
+    val sampleWindowMs: Long = 0L,
 )
 
 /**
@@ -48,17 +50,34 @@ class HttpLinkVerifier(
     private val clock: () -> Long,
 ) {
 
-    suspend fun verify(candidate: LinkCandidate, info: ReleaseInfo, prefs: LinkFinderPreferences): LinkHealth {
+    /**
+     * [quick] = phase 1: only [LinkFinderPreferences.quickCheckBytes] are read — enough to prove the link is alive, a
+     * real video and the right size, but not to measure speed. Otherwise the full speed-test sample is read.
+     */
+    suspend fun verify(
+        candidate: LinkCandidate,
+        info: ReleaseInfo,
+        prefs: LinkFinderPreferences,
+        quick: Boolean = false,
+        /** The title's runtime, to work out the speed this file needs (see [PlaybackMath]). */
+        runtimeSec: Int? = null,
+    ): LinkHealth {
         val url = candidate.url
         if (url.isNullOrBlank() || !url.startsWith("http", ignoreCase = true)) {
             return LinkHealth(LinkStatus.DEAD, reason = "No HTTP URL", checkedAtMs = clock())
         }
         val is4k = info.resolution == LfResolution.UHD2160
-        val maxBytes = if (is4k) prefs.probeBytes4k else prefs.probeBytes1080
+        val maxBytes = when {
+            quick -> prefs.quickCheckBytes
+            is4k -> prefs.probeBytes4k
+            else -> prefs.probeBytes1080
+        }
+        val window = if (quick) 0L else prefs.speedTestWindowMs
+        val timeoutMs = prefs.perLinkTimeoutMs + window
 
         val response = try {
-            withTimeoutOrNull(prefs.perLinkTimeoutMs) {
-                fetcher.fetch(ProbeRequest(url, candidate.requestHeaders, maxBytes, prefs.perLinkTimeoutMs))
+            withTimeoutOrNull(timeoutMs) {
+                fetcher.fetch(ProbeRequest(url, candidate.requestHeaders, maxBytes, timeoutMs, window))
             }
         } catch (cancel: CancellationException) {
             throw cancel
@@ -70,13 +89,27 @@ class HttpLinkVerifier(
             checkedAtMs = clock(),
         )
 
-        return classify(response, is4k, prefs)
+        val health = classify(response, info, prefs, runtimeSec)
+        // A quick check never claims a speed; a full test is final even when no speed could be measured.
+        return if (quick && health.contentKind != ContentKind.HLS) {
+            health.copy(mbps = null, status = if (health.status == LinkStatus.SLOW) LinkStatus.OK else health.status, speedTested = false)
+        } else {
+            health.copy(speedTested = true)
+        }
     }
 
-    internal fun classify(response: ProbeResponse, is4k: Boolean, prefs: LinkFinderPreferences): LinkHealth {
+    internal fun classify(
+        response: ProbeResponse,
+        info: ReleaseInfo,
+        prefs: LinkFinderPreferences,
+        runtimeSec: Int? = null,
+    ): LinkHealth {
         val now = clock()
         if (response.error != null && response.bytesRead == 0L) {
             return LinkHealth(LinkStatus.DEAD, reason = response.error, checkedAtMs = now)
+        }
+        if (response.statusCode == 429 || response.statusCode == 503) {
+            return LinkHealth(LinkStatus.DEAD, reason = "$BUSY_PREFIX${response.statusCode}", checkedAtMs = now)
         }
         if (response.statusCode !in 200..299) {
             return LinkHealth(LinkStatus.DEAD, reason = "HTTP ${response.statusCode}", checkedAtMs = now)
@@ -111,11 +144,16 @@ class HttpLinkVerifier(
         } else {
             null
         }
-        val minimum = if (is4k) prefs.minMbps4k else prefs.minMbps1080
+        val needed = PlaybackMath.neededMbps(info, total ?: info.sizeBytes, runtimeSec, prefs)
+        val withNeed = base.copy(neededMbps = needed)
         return when {
-            mbps == null -> base.copy(reason = "Speed not measured")
-            mbps < minimum -> base.copy(status = LinkStatus.SLOW, mbps = mbps, reason = "Below ${minimum.toInt()} Mbps")
-            else -> base.copy(mbps = mbps)
+            mbps == null -> withNeed.copy(reason = "Speed not measured")
+            mbps < needed -> withNeed.copy(
+                status = LinkStatus.SLOW,
+                mbps = mbps,
+                reason = "Needs ${needed.toInt()} Mbps to play without buffering",
+            )
+            else -> withNeed.copy(mbps = mbps)
         }
     }
 
@@ -125,5 +163,11 @@ class HttpLinkVerifier(
 
         /** Below this many bytes the transfer time is dominated by latency; don't report a speed. */
         const val MIN_SPEED_SAMPLE_BYTES: Long = 256L * 1024
+
+        /** Reason prefix for HTTP 429 / 503: the host is busy, not the link dead; worth one or two retries. */
+        const val BUSY_PREFIX: String = "Server busy · HTTP "
+
+        fun isBusy(health: LinkHealth): Boolean =
+            health.status == LinkStatus.DEAD && health.reason?.startsWith(BUSY_PREFIX) == true
     }
 }

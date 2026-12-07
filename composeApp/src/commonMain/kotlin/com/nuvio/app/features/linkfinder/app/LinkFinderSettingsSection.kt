@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.nuvio.app.features.linkfinder.BestLinksTab
 import com.nuvio.app.features.linkfinder.LinkFinderMode
 import com.nuvio.app.features.settings.SettingsChoiceDialog
 import com.nuvio.app.features.settings.SettingsGroup
@@ -40,7 +41,8 @@ private fun modeDescription(mode: LinkFinderMode): String = when (mode) {
     LinkFinderMode.OFF -> "Nuvio behaves exactly as before."
     LinkFinderMode.RANK_ONLY -> "Ranks links by 4K > IMAX > HDR > Dolby Vision > audio > size. No network checks."
     LinkFinderMode.RANK_AND_VERIFY ->
-        "Also downloads a small sample of the best links from this device to measure real speed and drop dead links."
+        "Also checks every direct link from this device (dead ones disappear), speed-tests the best against the " +
+            "speed each file needs to play without buffering, and asks the torrent trackers for live seeders."
     LinkFinderMode.RANK_VERIFY_AUTOPLAY -> "Also starts the best checked link automatically."
 }
 
@@ -58,6 +60,7 @@ internal fun LinkFinderSettingsSection(isTablet: Boolean) {
     var show4kSpeed by remember { mutableStateOf(false) }
     var show1080Speed by remember { mutableStateOf(false) }
     var showTopK by remember { mutableStateOf(false) }
+    var showFirst by remember { mutableStateOf(false) }
     val active = prefs.enabled
 
     SettingsSection(title = "Smart Link Finder (Nuvio LF)", isTablet = isTablet) {
@@ -111,12 +114,45 @@ internal fun LinkFinderSettingsSection(isTablet: Boolean) {
                 onClick = { show1080Speed = true },
             )
             SettingsGroupDivider(isTablet = isTablet)
+            SettingsSwitchRow(
+                title = "Check every direct link",
+                description = "A tiny 64 KB request per link (${prefs.maxParallelProbes} at a time, at most " +
+                    "${prefs.maxPerHost} per server) proves it is alive and a real video. Dead links disappear and " +
+                    "the next best moves up. Off: only the best are checked.",
+                checked = prefs.checkAllDirectLinks,
+                enabled = active && prefs.verifies,
+                isTablet = isTablet,
+                onCheckedChange = { value -> LinkFinderSettingsRepository.update { it.copy(checkAllDirectLinks = value) } },
+            )
+            SettingsGroupDivider(isTablet = isTablet)
             SettingsNavigationRow(
-                title = "Links to check per title",
-                description = "Best ${prefs.verifyTopK}, ${prefs.maxParallelProbes} at a time (about 4 MB each for 4K)",
+                title = "Speed-test the best",
+                description = "Best ${prefs.verifyTopK} working direct links: up to " +
+                    "${prefs.probeBytes4k / (1024 * 1024)} MB (4K) / ${prefs.probeBytes1080 / (1024 * 1024)} MB (1080p) " +
+                    "or ${prefs.speedTestWindowMs / 1000} s each, compared with the speed the file needs to play " +
+                    "without buffering (its bitrate + 15 %)",
                 enabled = active && prefs.verifies,
                 isTablet = isTablet,
                 onClick = { showTopK = true },
+            )
+            SettingsGroupDivider(isTablet = isTablet)
+            SettingsSwitchRow(
+                title = "Check torrents live",
+                description = "Ask the public torrent trackers how many seeders each torrent has right now, instead " +
+                    "of trusting the number the addon printed. Torrents under ${prefs.minSeeds4k} live seeds (4K) / " +
+                    "${prefs.minSeeds1080} (1080p) move down.",
+                checked = prefs.checkTorrentSwarms,
+                enabled = active && prefs.verifies && prefs.includeTorrents,
+                isTablet = isTablet,
+                onCheckedChange = { value -> LinkFinderSettingsRepository.update { it.copy(checkTorrentSwarms = value) } },
+            )
+            SettingsGroupDivider(isTablet = isTablet)
+            SettingsNavigationRow(
+                title = "Show first in Best links",
+                description = if (prefs.defaultBestLinksTab == BestLinksTab.TORRENTS) "Best 10 torrents" else "Best 10 direct links",
+                enabled = active && prefs.includeTorrents,
+                isTablet = isTablet,
+                onClick = { showFirst = true },
             )
             SettingsGroupDivider(isTablet = isTablet)
             var cacheCleared by remember { mutableStateOf(false) }
@@ -125,8 +161,8 @@ internal fun LinkFinderSettingsSection(isTablet: Boolean) {
                 description = if (cacheCleared) {
                     "Cleared. Titles will be checked again next time you open them."
                 } else {
-                    "The best 10 links of each title are remembered on this device for 6 hours, so reopening a title " +
-                        "is instant and doesn't re-download samples. Tap to clear."
+                    "The best 20 direct links and 20 torrents of each title are remembered on this device for 6 hours, " +
+                        "so reopening a title is instant and doesn't re-download samples. Tap to clear."
                 },
                 enabled = active,
                 isTablet = isTablet,
@@ -193,16 +229,32 @@ internal fun LinkFinderSettingsSection(isTablet: Boolean) {
     }
     if (showTopK) {
         SettingsChoiceDialog(
-            title = "Links to check per title",
-            options = listOf(6, 12, 20),
+            title = "Speed-test the best",
+            options = listOf(10, 15, 25, 50),
             selected = prefs.verifyTopK,
-            label = { "Best $it links" },
-            description = { count -> if (count >= 20) "More data, finds more working links" else null },
+            label = { "Best $it direct links" },
+            description = { count ->
+                val mb = count * prefs.probeBytes4k / (1024 * 1024)
+                "Up to about $mb MB per 4K title" + if (count >= 25) " · more data, more accurate order" else ""
+            },
             onSelect = { count ->
                 LinkFinderSettingsRepository.update { it.copy(verifyTopK = count) }
                 showTopK = false
             },
             onDismiss = { showTopK = false },
+        )
+    }
+    if (showFirst) {
+        SettingsChoiceDialog(
+            title = "Show first in Best links",
+            options = listOf(BestLinksTab.DIRECT, BestLinksTab.TORRENTS),
+            selected = if (prefs.defaultBestLinksTab == BestLinksTab.TORRENTS) BestLinksTab.TORRENTS else BestLinksTab.DIRECT,
+            label = { if (it == BestLinksTab.TORRENTS) "Best 10 torrents" else "Best 10 direct links" },
+            onSelect = { tab ->
+                LinkFinderSettingsRepository.update { it.copy(defaultBestLinksTab = tab) }
+                showFirst = false
+            },
+            onDismiss = { showFirst = false },
         )
     }
 }

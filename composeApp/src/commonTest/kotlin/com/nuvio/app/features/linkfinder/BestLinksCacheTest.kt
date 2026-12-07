@@ -55,7 +55,7 @@ class BestLinksCacheTest {
         val store = FakeStore()
         cache(store) { 0L }.put(
             "movie:tt1",
-            listOf(evaluated(fourK(1, "IMAX"), LinkHealth(LinkStatus.OK, mbps = 48.3, ttfbMs = 120, contentKind = ContentKind.MATROSKA, totalSizeBytes = 30 * GIB))),
+            listOf(evaluated(fourK(1, "IMAX"), LinkHealth(LinkStatus.OK, mbps = 48.3, ttfbMs = 120, contentKind = ContentKind.MATROSKA, totalSizeBytes = 30 * GIB, speedTested = true))),
             prefs,
         )
         val health = cache(store) { 1L }.get("movie:tt1").getValue("https://cdn.example.com/1.mkv")
@@ -64,6 +64,7 @@ class BestLinksCacheTest {
         assertEquals(120L, health.ttfbMs)
         assertEquals(ContentKind.MATROSKA, health.contentKind)
         assertEquals(30 * GIB, health.totalSizeBytes)
+        assertTrue(health.speedTested)
     }
 
     @Test
@@ -115,7 +116,7 @@ class BestLinksCacheTest {
         finder.startSession()
         finder.prime(
             mapOf(
-                "https://cdn.example.com/1.mkv" to LinkHealth(LinkStatus.OK, mbps = 95.0),
+                "https://cdn.example.com/1.mkv" to LinkHealth(LinkStatus.OK, mbps = 95.0, speedTested = true),
                 "https://cdn.example.com/2.mkv" to LinkHealth(LinkStatus.DEAD, reason = "HTTP 404"),
             ),
         )
