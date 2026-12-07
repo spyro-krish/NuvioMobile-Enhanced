@@ -11,8 +11,8 @@
 name: Nuvio LF - iOS IPA
 
 on:
-  push:
-    branches: [nuvio-lf]
+  # Manual only: GitHub's hosted Macs never picked up this fork's jobs, so pushes no longer start a run that would
+  # sit queued and get cancelled. Build on your Mac with scripts/nuviolf-build-ipa-mac.sh, or use "Run workflow".
   workflow_dispatch:
     inputs:
       configuration:
