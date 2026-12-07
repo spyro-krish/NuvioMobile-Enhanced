@@ -3,8 +3,9 @@
 #
 #   mkdir -p ~/NuvioLF && cd ~/NuvioLF
 #   git clone --branch nuvio-lf https://github.com/spyro-krish/NuvioMobile-Enhanced.git
-#   cp /path/to/local.properties NuvioMobile-Enhanced/      # from your PC: D:\NuvioFork\NuvioMobile-Enhanced\local.properties
 #   cd NuvioMobile-Enhanced && ./scripts/nuviolf-build-ipa-mac.sh
+#
+# local.properties (account config) is created automatically if missing; copying it from the PC also works.
 #
 # Options (environment): IOS_CONFIGURATION=Debug for a faster, unoptimized build (default Release).
 # The Nuvio engine is downloaded next to this repo (../nuvio-engine), which is where the Gradle build looks for it.
@@ -29,9 +30,29 @@ fi
 export JAVA_HOME="${java_home}"
 say "Using Java at ${JAVA_HOME}"
 
-# 2. Account config (same file as on your PC; never commit it) -------------------------------------------------------
-[[ -f local.properties ]] ||
-    fail "local.properties is missing. Copy it from your PC (D:\\NuvioFork\\NuvioMobile-Enhanced\\local.properties) into ${root}"
+# 2. Account config (git-ignored; never commit it) ------------------------------------------------------------------
+# Reuses an existing local.properties (e.g. copied from the PC); otherwise creates it from the official backend's
+# public client configuration, which is what the PC build uses too.
+if [[ ! -f local.properties ]]; then
+    say "Creating local.properties from https://api.nuvio.tv/.well-known/nuvio"
+    if ! /usr/bin/curl -fsSL --retry 3 https://api.nuvio.tv/.well-known/nuvio | /usr/bin/python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+url = str(d.get("backend_url", "")).rstrip("/")
+key = str(d.get("publishable_key", ""))
+if d.get("service") != "nuvio" or not url.startswith("https://") or key.count(".") != 2:
+    sys.exit("unexpected discovery document")
+print("# Nuvio LF local build config. Git-ignored: DO NOT COMMIT.")
+print("NUVIO_SUPABASE_URL=" + url)
+print("NUVIO_SUPABASE_ANON_KEY=" + key)
+print("NUVIO_SUPABASE_FALLBACK_URL=")
+print("TMDB_API_KEY=")
+print("NUVIO_IOS_DISTRIBUTION=full")
+' > local.properties; then
+        rm -f local.properties
+        fail "Could not create local.properties. Copy it from your PC (D:\\NuvioFork\\NuvioMobile-Enhanced\\local.properties) into ${root}"
+    fi
+fi
 for key in NUVIO_SUPABASE_URL NUVIO_SUPABASE_ANON_KEY; do
     grep -Eq "^${key}=.+" local.properties || fail "local.properties has no ${key}= value"
 done
