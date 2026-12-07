@@ -1,0 +1,118 @@
+# Nuvio LF: builds an unsigned iPad/iPhone IPA (full distribution: P2P engine included) for sideloading with
+# SideStore / AltStore / Sideloadly. Based on the upstream ios-test-build.yml; runs on GitHub's hosted Xcode 27 image.
+#
+# One-time setup in your fork (Settings → Secrets and variables → Actions → New repository secret):
+#   NUVIO_LOCAL_PROPERTIES_BASE64 = base64 of your local.properties
+#   PowerShell: [Convert]::ToBase64String([IO.File]::ReadAllBytes('D:\NuvioFork\NuvioMobile-Enhanced\local.properties'))
+name: Nuvio LF - iOS IPA
+
+on:
+  push:
+    branches: [nuvio-lf]
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: Release (optimized, slow) or Debug (fast validation)
+        required: true
+        type: choice
+        options: [Release, Debug]
+        default: Release
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nuviolf-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build unsigned full IPA
+    runs-on: xcode-27
+    timeout-minutes: 180
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      GRADLE_OPTS: -Dfile.encoding=UTF-8
+      IOS_CONFIGURATION: ${{ inputs.configuration || 'Release' }}
+      KOTLIN_DAEMON_JVMARGS: -Xmx1024M
+      NUVIO_GRADLE_JVMARGS: -Xmx2048M -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=768M -XX:+UseG1GC
+      NUVIO_KOTLIN_NATIVE_JVMARGS: -Xmx9216M -XX:+UseG1GC
+      RELEASE_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Cache Kotlin Native
+        uses: actions/cache@v5
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            konan-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Verify Apple toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Write local.properties (account backend config)
+        run: |
+          if [[ -z "${RELEASE_PROPERTIES_BASE64}" ]]; then
+            echo "Add the NUVIO_LOCAL_PROPERTIES_BASE64 repository secret (see the comment at the top of this file)." >&2
+            exit 1
+          fi
+          printf '%s' "${RELEASE_PROPERTIES_BASE64}" | base64 --decode > local.properties
+          sed -i '' -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_STORE_FILE)[[:space:]]*=/d' local.properties
+          for key in NUVIO_SUPABASE_URL NUVIO_SUPABASE_ANON_KEY; do
+            grep -Eq "^${key}=.+" local.properties || { echo "local.properties is missing ${key}" >&2; exit 1; }
+          done
+
+      - name: Constrain Gradle memory for the hosted runner
+        run: |
+          gradle_user_home="${GRADLE_USER_HOME:-${HOME}/.gradle}"
+          mkdir -p "${gradle_user_home}"
+          {
+            echo "org.gradle.jvmargs=${NUVIO_GRADLE_JVMARGS}"
+            echo "kotlin.daemon.jvmargs=${KOTLIN_DAEMON_JVMARGS}"
+            echo "kotlin.native.jvmArgs=${NUVIO_KOTLIN_NATIVE_JVMARGS}"
+            echo "org.gradle.parallel=false"
+            echo "org.gradle.workers.max=1"
+            echo "kotlin.native.disableCompilerDaemon=true"
+            echo "nuvio.ios.releaseDisablePhases=DevirtualizationAnalysis,Devirtualization,RemoveRedundantCallsToStaticInitializersPhase"
+          } >> "${gradle_user_home}/gradle.properties"
+
+      - name: Prepare iOS dependencies (NuvioEngine.xcframework, MPVKit)
+        run: ./scripts/prepare-ios-dependencies.sh
+
+      - name: Build unsigned full IPA
+        run: ./scripts/build-ios-ipa.sh
+
+      - name: Summarize IPA
+        run: |
+          ipa_path="$(find build/ios-ipa -maxdepth 1 -type f -name '*.ipa' -print -quit)"
+          [[ -n "${ipa_path}" ]] || { echo "No IPA was produced." >&2; exit 1; }
+          {
+            echo "## Nuvio LF IPA"
+            echo "- File: $(basename "${ipa_path}")"
+            echo "- Size: $(du -h "${ipa_path}" | cut -f1)"
+            echo "- SHA-256: $(shasum -a 256 "${ipa_path}" | awk '{print $1}')"
+            echo "- Configuration: ${IOS_CONFIGURATION}, distribution: full (P2P on), unsigned"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuvio-lf-ipa-${{ github.sha }}
+          path: build/ios-ipa/*.ipa
+          if-no-files-found: error
+          retention-days: 14

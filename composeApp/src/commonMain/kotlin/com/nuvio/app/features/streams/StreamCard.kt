@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.SkeletonBlock
 import com.nuvio.app.features.debrid.DebridProviders
+import com.nuvio.app.features.linkfinder.app.LinkHealthBadges
+import com.nuvio.app.features.linkfinder.app.rememberHasLinkHealthBadges
 import androidx.compose.ui.graphics.compositeOver
 import com.nuvio.app.core.ui.glass.ambientLiquidGlass
 import com.nuvio.app.core.ui.glass.isAmbientLiquidGlassActive
@@ -78,8 +80,9 @@ internal fun StreamCard(
     val cardShape = RoundedCornerShape(12.dp)
     val badgeImages = stream.badges.filter { it.imageURL.isNotBlank() }
     val labelBadges = stream.badges.filter { it.isLabelBadge() }
+    val hasLinkFinderBadges = rememberHasLinkHealthBadges(stream) // Nuvio LF
     val hasBadges = badgeImages.isNotEmpty() || labelBadges.isNotEmpty() ||
-        (showFileSizeBadges && stream.behaviorHints.videoSize != null)
+        (showFileSizeBadges && stream.behaviorHints.videoSize != null) || hasLinkFinderBadges
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -249,6 +252,7 @@ private fun StreamCardBadgeRow(
         if (showFileSizeBadges) {
             StreamFileSizeBadge(stream = stream)
         }
+        LinkHealthBadges(stream = stream) // Nuvio LF: "✓ 48.3 Mbps" / "✗ Dead" / "🧲 54 seeds"
     }
 }
 

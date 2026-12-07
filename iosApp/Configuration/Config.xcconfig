@@ -2,5 +2,7 @@
 
 TEAM_ID=
 
-PRODUCT_NAME=Nuvio Enhanced
-PRODUCT_BUNDLE_IDENTIFIER=com.nuvio.app.Nuvio$(TEAM_ID)
+// Nuvio LF fork identity (installs next to Nuvio / Nuvio Enhanced). Upstream: "Nuvio Enhanced" / com.nuvio.app.Nuvio$(TEAM_ID).
+// The app target's per-configuration bundle ids live in iosApp.xcodeproj/project.pbxproj.
+PRODUCT_NAME=Nuvio LF
+PRODUCT_BUNDLE_IDENTIFIER=com.spyrokrish.nuviolf$(TEAM_ID)
