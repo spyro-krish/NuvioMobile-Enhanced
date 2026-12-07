@@ -1,0 +1,29 @@
+# Nuvio LF: build the unsigned iPad/iPhone IPA on Codemagic's macOS machines (GitHub's hosted Macs are not
+# available to this fork). Personal Codemagic accounts get 500 free macOS M2 minutes per month.
+#
+# Setup (once): codemagic.io → sign up with GitHub (personal account, not a Team) → Add application →
+# GitHub → spyro-krish/NuvioMobile-Enhanced → project type "Other" / codemagic.yaml.
+# Build: Start new build → branch nuvio-lf → workflow "Nuvio LF iOS IPA". The IPA appears under Artifacts.
+#
+# No secrets needed: scripts/nuviolf-build-ipa-mac.sh creates local.properties from Nuvio's public client config.
+workflows:
+  nuviolf-ios:
+    name: Nuvio LF iOS IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: latest
+      java: 17
+      vars:
+        IOS_CONFIGURATION: Release
+    cache:
+      cache_paths:
+        - $HOME/.konan
+        - $HOME/.gradle/caches
+    scripts:
+      - name: Build unsigned full IPA (P2P included)
+        script: |
+          chmod +x scripts/*.sh
+          ./scripts/nuviolf-build-ipa-mac.sh
+    artifacts:
+      - build/ios-ipa/*.ipa
