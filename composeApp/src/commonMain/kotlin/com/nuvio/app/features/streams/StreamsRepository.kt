@@ -121,7 +121,7 @@ object StreamsRepository {
         activeRequestKey = requestKey
         activeJob?.cancel()
         _uiState.value = StreamsUiState(requestToken = requestToken)
-        LinkFinderRuntime.onStreamsLoadStarted() // Nuvio LF: new title → new Smart Link Finder session
+        LinkFinderRuntime.onStreamsLoadStarted("$type:$videoId") // Nuvio LF: new title → session + saved best links
 
         PlayerSettingsRepository.ensureLoaded()
         val playerSettings = PlayerSettingsRepository.uiState.value

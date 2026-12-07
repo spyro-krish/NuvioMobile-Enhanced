@@ -19,10 +19,15 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
-/** Per-device storage of the Smart Link Finder settings as one JSON payload (one actual per platform). */
+/**
+ * Per-device storage (one actual per platform): the Smart Link Finder settings, and the best-links cache
+ * (see BestLinksCache), each as one JSON payload.
+ */
 internal expect object LinkFinderSettingsStorage {
     fun loadPayload(): String?
     fun savePayload(payload: String)
+    fun loadCachePayload(): String?
+    fun saveCachePayload(payload: String)
 }
 
 /** Current Smart Link Finder preferences; defaults come from [LinkFinderPreferences]. */

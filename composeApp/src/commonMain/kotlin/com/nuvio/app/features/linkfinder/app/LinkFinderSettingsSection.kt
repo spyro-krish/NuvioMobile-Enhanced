@@ -118,6 +118,23 @@ internal fun LinkFinderSettingsSection(isTablet: Boolean) {
                 isTablet = isTablet,
                 onClick = { showTopK = true },
             )
+            SettingsGroupDivider(isTablet = isTablet)
+            var cacheCleared by remember { mutableStateOf(false) }
+            SettingsNavigationRow(
+                title = "Saved best links",
+                description = if (cacheCleared) {
+                    "Cleared. Titles will be checked again next time you open them."
+                } else {
+                    "The best 10 links of each title are remembered on this device for 6 hours, so reopening a title " +
+                        "is instant and doesn't re-download samples. Tap to clear."
+                },
+                enabled = active,
+                isTablet = isTablet,
+                onClick = {
+                    LinkFinderRuntime.clearCache()
+                    cacheCleared = true
+                },
+            )
         }
     }
 

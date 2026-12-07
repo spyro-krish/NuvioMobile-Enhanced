@@ -53,6 +53,9 @@ class LinkFinder(
     private val cacheMutex = Mutex()
     private val cache = HashMap<String, LinkHealth>()
 
+    /** Results restored for the current title (e.g. from [BestLinksCache]), keyed by candidate key. */
+    private val primed = MutableStateFlow<Map<String, LinkHealth>>(emptyMap())
+
     val candidates: StateFlow<List<ParsedCandidate>> = _candidates.asStateFlow()
 
     /** Verification state per candidate key. Missing key = not checked. */
@@ -80,14 +83,40 @@ class LinkFinder(
         currentSession.value = Session(clock(), preferences().maxParallelProbes)
         _candidates.value = emptyList()
         _health.value = emptyMap()
+        primed.value = emptyMap()
         scope.launch { old.mutex.withLock { old.jobs.forEach { it.cancel() } } }
     }
+
+    /**
+     * Reuse earlier verification results for the current title: [healthByKey] (candidate key → health) is applied
+     * to matching candidates as they arrive, and those links are not probed again. Call right after [startSession].
+     */
+    fun prime(healthByKey: Map<String, LinkHealth>) {
+        val now = clock()
+        val restored = healthByKey
+            .filterValues { it.status != LinkStatus.UNCHECKED && it.status != LinkStatus.CHECKING }
+            .mapValues { (_, health) -> health.copy(checkedAtMs = now) }
+        primed.value = restored
+        if (restored.isEmpty()) return
+        val present = _candidates.value.mapNotNull { parsed ->
+            restored[parsed.candidate.key]?.let { parsed.candidate.key to it }
+        }
+        if (present.isNotEmpty()) _health.update { current -> current + present.filter { (key, _) -> key !in current } }
+    }
+
+    /** How many results were restored for the current title. */
+    val primedCount: Int get() = primed.value.size
 
     fun submit(newCandidates: List<LinkCandidate>) {
         if (newCandidates.isEmpty()) return
         _candidates.update { existing ->
             val keys = existing.mapTo(HashSet()) { it.candidate.key }
             existing + newCandidates.filter { keys.add(it.key) }.map { ParsedCandidate(it, ReleaseParser.parse(it)) }
+        }
+        val restored = primed.value
+        if (restored.isNotEmpty()) {
+            val hits = newCandidates.mapNotNull { candidate -> restored[candidate.key]?.let { candidate.key to it } }
+            if (hits.isNotEmpty()) _health.update { current -> current + hits.filter { (key, _) -> key !in current } }
         }
         requestScheduling()
     }
@@ -131,6 +160,8 @@ class LinkFinder(
                 }
                 .take(prefs.verifyTopK)
                 .filter { it.candidate.key !in session.started }
+                // Already known (restored from the cache): counts toward the top K, never re-probed.
+                .filter { (_health.value[it.candidate.key]?.status ?: LinkStatus.UNCHECKED) == LinkStatus.UNCHECKED }
                 .toList()
 
             for (target in targets) {

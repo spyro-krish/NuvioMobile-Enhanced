@@ -539,13 +539,6 @@ private fun MobileStreamsLayout(
                         null
                     }
 
-                    // Nuvio LF: ranked + checked "Best links" under the Smart Streams controls.
-                    LinkFinderBestLinksSection(
-                        groups = uiState.groups,
-                        onPlay = { stream -> onStreamSelected(stream, resumePositionMs, resumeProgressFraction) },
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
-
                     if (showSearchField) {
                         StreamSearchField(
                             query = searchQuery,
@@ -899,6 +892,42 @@ internal fun StreamList(
             }
 
             else -> {
+                // Nuvio LF: best 10 ranked + checked links (full cards) above the per-addon sections.
+                item(key = "nuviolf_best_links") {
+                    LinkFinderBestLinksSection(
+                        groups = uiState.groups,
+                        isPlayable = { stream -> stream.isSelectableForPlayback(debridEnabled) || stream.isLocalDownload },
+                        onPlay = { stream -> onStreamSelected(stream, resumePositionMs, resumeProgressFraction) },
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    ) { stream ->
+                        val isDownloaded = stream.isLocalDownload
+                        val isSelectable = stream.isSelectableForPlayback(debridEnabled)
+                        val isUnsupportedTorrentStream =
+                            stream.needsLocalDebridResolve &&
+                                !AppFeaturePolicy.p2pEnabled &&
+                                !(debridEnabled && stream.isAddonDebridCandidate)
+                        StreamCard(
+                            stream = stream,
+                            enabled = isSelectable || isUnsupportedTorrentStream || isDownloaded,
+                            appendInstantServiceToDefaultName = appendInstantServiceToDefaultName,
+                            showFileSizeBadges = streamBadgeSettings.showFileSizeBadges,
+                            showAddonLogo = streamBadgeSettings.showAddonLogo,
+                            badgePlacement = streamBadgeSettings.badgePlacement,
+                            onClick = {
+                                if (isSelectable || isDownloaded) {
+                                    onStreamSelected(stream, resumePositionMs, resumeProgressFraction)
+                                } else if (isUnsupportedTorrentStream) {
+                                    NuvioToastController.show(torrentNotSupportedText)
+                                }
+                            },
+                            onLongClick = {
+                                if (stream.playableDirectUrl != null || stream.shouldOpenExternally || stream.isAddonDebridCandidate) {
+                                    onStreamLongPress(stream)
+                                }
+                            },
+                        )
+                    }
+                }
                 pinnedFirst.pinnedGroups.forEachIndexed { pinnedIndex, group ->
                     streamSection(
                         sectionKey = "pinned:" + streamSectionRenderKey(groupIndex = pinnedIndex, group = group),

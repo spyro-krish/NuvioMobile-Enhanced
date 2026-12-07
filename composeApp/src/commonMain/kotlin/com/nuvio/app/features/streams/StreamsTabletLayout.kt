@@ -47,7 +47,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.shimmer
-import com.nuvio.app.features.linkfinder.app.LinkFinderBestLinksSection
 import com.nuvio.app.core.ui.LocalOnBackdrop
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.isIos
@@ -254,13 +253,6 @@ internal fun TabletStreamsLayout(
                                             modifier = Modifier.padding(bottom = 8.dp),
                                         )
                                     }
-
-                                    // Nuvio LF: ranked + checked "Best links".
-                                    LinkFinderBestLinksSection(
-                                        groups = uiState.groups,
-                                        onPlay = { stream -> onStreamSelected(stream, resumePositionMs, resumeProgressFraction) },
-                                        modifier = Modifier.padding(bottom = 8.dp),
-                                    )
 
                                     if (showSearchField) {
                                         StreamSearchField(
