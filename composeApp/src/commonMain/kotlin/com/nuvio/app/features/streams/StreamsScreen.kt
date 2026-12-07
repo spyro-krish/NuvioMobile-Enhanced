@@ -84,6 +84,7 @@ import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.core.ui.rememberArtworkBackdrop
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
+import com.nuvio.app.features.linkfinder.app.LinkFinderBestLinksSection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -537,6 +538,13 @@ private fun MobileStreamsLayout(
                     } else {
                         null
                     }
+
+                    // Nuvio LF: ranked + checked "Best links" under the Smart Streams controls.
+                    LinkFinderBestLinksSection(
+                        groups = uiState.groups,
+                        onPlay = { stream -> onStreamSelected(stream, resumePositionMs, resumeProgressFraction) },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
 
                     if (showSearchField) {
                         StreamSearchField(

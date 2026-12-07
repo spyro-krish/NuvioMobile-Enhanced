@@ -2,6 +2,7 @@ package com.nuvio.app.features.settings
 
 import com.nuvio.app.core.ui.Slider
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.features.linkfinder.app.LinkFinderSettingsSection
 import com.nuvio.app.features.streams.SmartStreamPreferencesSheet
 import com.nuvio.app.features.streams.SmartStreamSettingsRepository
 import androidx.compose.foundation.layout.Arrangement
@@ -74,6 +75,7 @@ internal fun PlaybackStreamSettings(
     }
     val hapticFeedback = LocalHapticFeedback.current
     Column(verticalArrangement = Arrangement.spacedBy(if (isTablet) 18.dp else 12.dp)) {
+        LinkFinderSettingsSection(isTablet = isTablet) // Nuvio LF
         SettingsSection(
             title = stringResource(Res.string.settings_playback_section_stream_selection),
             isTablet = isTablet,
