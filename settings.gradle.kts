@@ -12,6 +12,9 @@ pluginManagement {
         }
         mavenCentral()
         gradlePluginPortal()
+        // Maven Central sometimes refuses whole networks (HTTP 404 with a ~24h Retry-After, e.g. busy office IPs).
+        // Gradle then tries the next repository: Google's official Maven Central mirror. Other networks never get here.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/") { name = "MavenCentralGoogleMirror" }
     }
 }
 
@@ -25,6 +28,8 @@ dependencyResolutionManagement {
             }
         }
         mavenCentral()
+        // Fallback for networks Maven Central refuses (see pluginManagement above).
+        maven("https://maven-central.storage-download.googleapis.com/maven2/") { name = "MavenCentralGoogleMirror" }
     }
 }
 
