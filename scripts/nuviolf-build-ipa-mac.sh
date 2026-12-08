@@ -17,9 +17,22 @@ say() { printf '\n==> %s\n' "$*"; }
 fail() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 
 # 1. Tools ---------------------------------------------------------------------------------------------------------
-command -v xcodebuild >/dev/null 2>&1 ||
-    fail "Xcode is missing. Install it from the App Store, open it once, then run: sudo xcode-select -s /Applications/Xcode.app"
-xcode_version="$(xcodebuild -version | awk 'NR==1 {print $2}')"
+# /usr/bin/xcodebuild always exists (it is a stub), so ask it for a version: with only the Command Line Tools selected
+# it fails with "requires Xcode, but active developer directory ... is a command line tools instance".
+if ! xcode_version_output="$(xcodebuild -version 2>&1)"; then
+    printf '%s\n' "${xcode_version_output}" >&2
+    if [[ -d /Applications/Xcode.app ]]; then
+        fail "Xcode is installed but not selected. Run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer"
+    fi
+    fail "Full Xcode is needed (the Command Line Tools alone are not enough). Install Xcode from the App Store, open it once, then run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer"
+fi
+if /usr/bin/xcrun clang --version 2>&1 | grep -qi 'license'; then
+    fail "Accept the Xcode license first: sudo xcodebuild -license accept   (then: sudo xcodebuild -runFirstLaunch)"
+fi
+if ! xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1; then
+    fail "Finish Xcode's first-launch setup first: sudo xcodebuild -runFirstLaunch"
+fi
+xcode_version="$(printf '%s\n' "${xcode_version_output}" | awk 'NR==1 {print $2}')"
 xcode_major="${xcode_version%%.*}"
 xcode_minor="$(printf '%s' "${xcode_version}" | awk -F. '{print ($2 == "" ? 0 : $2)}')"
 say "Using Xcode ${xcode_version} ($(xcode-select -p))"
